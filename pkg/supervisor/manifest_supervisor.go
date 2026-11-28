@@ -437,10 +437,44 @@ func (m *ManifestSupervisor) SaveState(statePath string) error {
 	}
 
 	if err := os.Rename(tmpPath, cleanPath); err != nil {
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to atomically commit state: %w", err)
 	}
 
+	if err := syncDir(filepath.Dir(cleanPath)); err != nil {
+		return fmt.Errorf("failed to sync state directory: %w", err)
+	}
+
 	return nil
+}
+
+// RecoverState cleans up any orphaned temporary state file left by an abrupt power loss
+// and loads the persisted state. If the state file is corrupt or empty, it is quarantined
+// to "<statePath>.corrupt" and (nil, true, nil) is returned so boot recovery can proceed cleanly.
+func RecoverState(statePath string) (*SupervisorState, bool, error) {
+	cleanPath := filepath.Clean(statePath)
+	tmpPath := cleanPath + ".tmp"
+	_ = os.Remove(tmpPath)
+
+	data, err := os.ReadFile(cleanPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("failed to read state file during recovery: %w", err)
+	}
+
+	var state SupervisorState
+	if len(data) == 0 || json.Unmarshal(data, &state) != nil {
+		corruptPath := cleanPath + ".corrupt"
+		if renameErr := os.Rename(cleanPath, corruptPath); renameErr != nil {
+			return nil, false, fmt.Errorf("failed to quarantine corrupt state file: %w", renameErr)
+		}
+		_ = syncDir(filepath.Dir(cleanPath))
+		return nil, true, nil
+	}
+
+	return &state, false, nil
 }
 
 // LoadState reads supervisor state from a state file with transient retries.
