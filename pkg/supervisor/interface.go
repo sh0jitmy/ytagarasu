@@ -260,7 +260,7 @@ func (s *BaseSupervisor) watchProcess(cmd *exec.Cmd, waitDone chan struct{}) {
 			time.Sleep(backoff)
 			_ = s.Start(context.Background())
 		}(s.crashCount)
-	} else if s.spec.AutoRestart && s.spec.MaxRetries > 0 && s.crashCount > s.spec.MaxRetries {
+	} else if s.spec.FlappingWindow > 0 && s.spec.AutoRestart && s.spec.MaxRetries > 0 && s.crashCount > s.spec.MaxRetries {
 		s.state = StateFailed
 	}
 }
