@@ -19,6 +19,7 @@ package manifest
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,6 +40,7 @@ var (
 	ErrInvalidServiceAct   = errors.New("invalid service action")
 	ErrInvalidHealthCheck  = errors.New("invalid health check configuration")
 	ErrInsecurePermission  = errors.New("insecure file permission detected")
+	ErrInvalidHA           = errors.New("invalid HA configuration")
 )
 
 // LintSeverity represents the severity level of a lint issue.
@@ -227,11 +229,81 @@ func Validate(m *Manifest) error {
 		}
 	}
 
+	if m.HA != nil {
+		if err := ValidateHA(m.HA); err != nil {
+			return err
+		}
+	}
+
 	if m.Rollback.Strategy == "" {
 		m.Rollback.Strategy = RollbackImmediate
 	}
 
 	return nil
+}
+
+// ValidateHA validates declarative Keepalived/VRRP HA settings at the trust boundary.
+func ValidateHA(ha *HAConfig) error {
+	if ha == nil {
+		return fmt.Errorf("%w: ha configuration is nil", ErrInvalidHA)
+	}
+
+	vip := strings.TrimSpace(ha.VirtualIP)
+	if vip == "" {
+		return fmt.Errorf("%w: virtualIP is required", ErrInvalidHA)
+	}
+	if strings.Contains(vip, "/") {
+		if _, _, err := net.ParseCIDR(vip); err != nil {
+			return fmt.Errorf("%w: invalid virtualIP CIDR %q: %w", ErrInvalidHA, vip, err)
+		}
+	} else if net.ParseIP(vip) == nil {
+		return fmt.Errorf("%w: invalid virtualIP address %q", ErrInvalidHA, vip)
+	}
+
+	iface := strings.TrimSpace(ha.Interface)
+	if iface == "" || !isSafeKeepalivedToken(iface) {
+		return fmt.Errorf("%w: invalid interface %q", ErrInvalidHA, ha.Interface)
+	}
+
+	if ha.VirtualRouterID < 1 || ha.VirtualRouterID > 255 {
+		return fmt.Errorf("%w: virtualRouterID must be between 1 and 255, got %d", ErrInvalidHA, ha.VirtualRouterID)
+	}
+
+	state := strings.ToUpper(strings.TrimSpace(ha.State))
+	if state != "" && state != "MASTER" && state != "BACKUP" {
+		return fmt.Errorf("%w: state must be MASTER or BACKUP, got %q", ErrInvalidHA, ha.State)
+	}
+
+	if ha.Priority < 0 || ha.Priority > 254 {
+		return fmt.Errorf("%w: priority must be between 1 and 254, got %d", ErrInvalidHA, ha.Priority)
+	}
+
+	if ha.AuthPass != "" {
+		if len(ha.AuthPass) > 8 || !isSafeKeepalivedToken(ha.AuthPass) {
+			return fmt.Errorf("%w: authPass must be 1-8 printable non-whitespace characters without delimiters", ErrInvalidHA)
+		}
+	}
+
+	if ha.CheckIntervalSec < 0 || ha.Fall < 0 || ha.Rise < 0 || ha.MaxStateStaleSec < 0 {
+		return fmt.Errorf("%w: timing and threshold values must be non-negative", ErrInvalidHA)
+	}
+
+	return nil
+}
+
+func isSafeKeepalivedToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r <= 0x20 || r >= 0x7f {
+			return false
+		}
+		if strings.ContainsRune("{};#\"'", r) {
+			return false
+		}
+	}
+	return true
 }
 
 // Lint runs static analysis checks and returns any identified warnings or errors.

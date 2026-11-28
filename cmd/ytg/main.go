@@ -252,6 +252,9 @@ func handleSupervisor(args []string) {
 		}
 		fmt.Printf("[ytg supervisor] Rollback completed for '%s'. Previous stable version engaged.\n", target)
 
+	case "ha":
+		handleSupervisorHA(args[1:])
+
 	case "help", "--help", "-h":
 		printSupervisorHelp()
 
@@ -681,4 +684,5 @@ func printSupervisorHelpTo(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  inspect <name> [--json]  Display detailed process metrics, state, and paths")
 	_, _ = fmt.Fprintln(w, "  restart <name|--all>     Gracefully restart a specific process or all processes in manifest")
 	_, _ = fmt.Fprintln(w, "  rollback <name|--all>    Trigger rollback for a specific process or all processes in manifest")
+	_, _ = fmt.Fprintln(w, "  ha <subcmd>              Keepalived/VRRP 2-node HA failover helpers (vrrp-check, keepalived-conf)")
 }
