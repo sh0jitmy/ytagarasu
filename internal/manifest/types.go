@@ -257,7 +257,23 @@ type Manifest struct {
 	Containers          []ContainerSpec          `json:"containers,omitempty" yaml:"containers,omitempty"`
 	ComposeFile         string                   `json:"composeFile,omitempty" yaml:"composeFile,omitempty"`
 	Secrets             map[string]string        `json:"secrets,omitempty" yaml:"secrets,omitempty"`
+	HA                  *HAConfig                `json:"ha,omitempty" yaml:"ha,omitempty"`
 	Rollback            RollbackPolicy           `json:"rollback" yaml:"rollback"`
+}
+
+// HAConfig defines declarative 2-node Active-Standby VRRP/Keepalived failover settings.
+type HAConfig struct {
+	VirtualIP         string   `json:"virtualIP" yaml:"virtualIP"`
+	Interface         string   `json:"interface" yaml:"interface"`
+	VirtualRouterID   int      `json:"virtualRouterID" yaml:"virtualRouterID"`
+	State             string   `json:"state,omitempty" yaml:"state,omitempty"`                       // MASTER or BACKUP (default: BACKUP)
+	Priority          int      `json:"priority,omitempty" yaml:"priority,omitempty"`                 // 1-254 (default: 100)
+	AuthPass          string   `json:"authPass,omitempty" yaml:"authPass,omitempty"`                 // optional VRRP PASS (max 8 chars)
+	CheckIntervalSec  int      `json:"checkIntervalSec,omitempty" yaml:"checkIntervalSec,omitempty"` // default: 2
+	Fall              int      `json:"fall,omitempty" yaml:"fall,omitempty"`                         // consecutive failures before failover (default: 2)
+	Rise              int      `json:"rise,omitempty" yaml:"rise,omitempty"`                         // consecutive successes before recovery (default: 2)
+	MaxStateStaleSec  int      `json:"maxStateStaleSec,omitempty" yaml:"maxStateStaleSec,omitempty"` // default: 15
+	RequiredProcesses []string `json:"requiredProcesses,omitempty" yaml:"requiredProcesses,omitempty"`
 }
 
 // RequiredFile represents a checked bundle artifact file status.
