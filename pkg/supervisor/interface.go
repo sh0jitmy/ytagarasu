@@ -66,6 +66,8 @@ type ProcessConfig struct {
 	PreflightPort   bool              `json:"preflight_port,omitempty" yaml:"preflight_port,omitempty"`
 	InitialBackoff  time.Duration     `json:"initial_backoff,omitempty" yaml:"initial_backoff,omitempty"`
 	BackoffFactor   float64           `json:"backoff_factor,omitempty" yaml:"backoff_factor,omitempty"`
+	GracePeriod     time.Duration     `json:"grace_period,omitempty" yaml:"grace_period,omitempty"`
+	FlappingWindow  time.Duration     `json:"flapping_window,omitempty" yaml:"flapping_window,omitempty"`
 }
 
 // ProcessSupervisor defines the unified cross-platform interface for process oversight.
@@ -80,17 +82,18 @@ type ProcessSupervisor interface {
 
 // ProcessRuntimeStatus encapsulates current telemetry of a supervised process.
 type ProcessRuntimeStatus struct {
-	Name        string       `json:"name"`
-	PID         int          `json:"pid"`
-	State       ProcessState `json:"state"`
-	Restarts    int          `json:"restarts"`
-	ListenPort  int          `json:"listen_port,omitempty"`
-	StartedAt   time.Time    `json:"started_at"`
-	LastCrashAt time.Time    `json:"last_crash_at,omitempty"`
-	CrashCount  int          `json:"crash_count"`
-	CurrentPath string       `json:"current_path"`
-	OS          string       `json:"os"`
-	OOMKilled   bool         `json:"oom_killed,omitempty"`
+	Name          string       `json:"name"`
+	PID           int          `json:"pid"`
+	State         ProcessState `json:"state"`
+	Restarts      int          `json:"restarts"`
+	ListenPort    int          `json:"listen_port,omitempty"`
+	StartedAt     time.Time    `json:"started_at"`
+	LastCrashAt   time.Time    `json:"last_crash_at,omitempty"`
+	CrashCount    int          `json:"crash_count"`
+	CurrentPath   string       `json:"current_path"`
+	OS            string       `json:"os"`
+	OOMKilled     bool         `json:"oom_killed,omitempty"`
+	InGracePeriod bool         `json:"in_grace_period,omitempty"`
 }
 
 // BaseSupervisor provides universal cross-platform supervision logic with zero Cgo dependencies.
@@ -225,9 +228,15 @@ func (s *BaseSupervisor) watchProcess(cmd *exec.Cmd, waitDone chan struct{}) {
 		}
 	}
 
+	now := time.Now()
+	if s.spec.FlappingWindow > 0 && !s.startedAt.IsZero() && now.Sub(s.startedAt) >= s.spec.FlappingWindow {
+		// Process ran steadily beyond the flapping window; reset consecutive crash counter.
+		s.crashCount = 0
+	}
+
 	s.state = StateCrashed
 	s.crashCount++
-	s.lastCrashAt = time.Now()
+	s.lastCrashAt = now
 
 	fmt.Printf("[ytg supervisor] Process '%s' exited: %v. Initiating recovery loop...\n", s.spec.Name, err)
 
@@ -251,6 +260,8 @@ func (s *BaseSupervisor) watchProcess(cmd *exec.Cmd, waitDone chan struct{}) {
 			time.Sleep(backoff)
 			_ = s.Start(context.Background())
 		}(s.crashCount)
+	} else if s.spec.FlappingWindow > 0 && s.spec.AutoRestart && s.spec.MaxRetries > 0 && s.crashCount > s.spec.MaxRetries {
+		s.state = StateFailed
 	}
 }
 
@@ -318,18 +329,21 @@ func (s *BaseSupervisor) Status() ProcessRuntimeStatus {
 		pid = s.cmd.Process.Pid
 	}
 
+	inGrace := s.state == StateRunning && s.spec.GracePeriod > 0 && !s.startedAt.IsZero() && time.Since(s.startedAt) < s.spec.GracePeriod
+
 	return ProcessRuntimeStatus{
-		Name:        s.spec.Name,
-		PID:         pid,
-		State:       s.state,
-		Restarts:    s.restarts,
-		ListenPort:  s.spec.ListenPort,
-		StartedAt:   s.startedAt,
-		LastCrashAt: s.lastCrashAt,
-		CrashCount:  s.crashCount,
-		CurrentPath: s.spec.Binary,
-		OS:          runtime.GOOS,
-		OOMKilled:   s.oomKilled,
+		Name:          s.spec.Name,
+		PID:           pid,
+		State:         s.state,
+		Restarts:      s.restarts,
+		ListenPort:    s.spec.ListenPort,
+		StartedAt:     s.startedAt,
+		LastCrashAt:   s.lastCrashAt,
+		CrashCount:    s.crashCount,
+		CurrentPath:   s.spec.Binary,
+		OS:            runtime.GOOS,
+		OOMKilled:     s.oomKilled,
+		InGracePeriod: inGrace,
 	}
 }
 
