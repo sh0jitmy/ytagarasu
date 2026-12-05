@@ -258,6 +258,7 @@ type Manifest struct {
 	ComposeFile         string                   `json:"composeFile,omitempty" yaml:"composeFile,omitempty"`
 	Secrets             map[string]string        `json:"secrets,omitempty" yaml:"secrets,omitempty"`
 	HA                  *HAConfig                `json:"ha,omitempty" yaml:"ha,omitempty"`
+	PostDeployHook      string                   `json:"postDeployHook,omitempty" yaml:"postDeployHook,omitempty"`
 	Rollback            RollbackPolicy           `json:"rollback" yaml:"rollback"`
 }
 
