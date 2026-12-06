@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	entgo.io/ent v0.14.6
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/glebarez/go-sqlite v1.23.0
 	github.com/jackc/pgx/v5 v5.13.0
