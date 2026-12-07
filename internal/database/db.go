@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	entsql "entgo.io/ent/dialect/sql"
 	sqlite "github.com/glebarez/go-sqlite"
@@ -47,6 +48,10 @@ func init() {
 		sql.Register("sqlite3", &sqlite.Driver{})
 	}
 }
+
+// schemaCreateMu serializes ent Schema.Create calls because generated ent schema
+// descriptors and pure-Go SQLite initialization share package-level metadata.
+var schemaCreateMu sync.Mutex
 
 // NewClient は指定されたドライバー (sqlite / postgres) と DSN を用いてデータベースに接続し、
 // 接続プール設定および自動マイグレーションが適用された ent.Client を返します。
@@ -98,9 +103,12 @@ func NewClient(ctx context.Context, driver, dsn string) (*ent.Client, error) {
 	client := ent.NewClient(ent.Driver(drv))
 
 	// 自動マイグレーションの実行
-	if err := client.Schema.Create(ctx); err != nil {
+	schemaCreateMu.Lock()
+	createErr := client.Schema.Create(ctx)
+	schemaCreateMu.Unlock()
+	if createErr != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("failed to apply automatic schema migration: %w", err)
+		return nil, fmt.Errorf("failed to apply automatic schema migration: %w", createErr)
 	}
 
 	return client, nil
